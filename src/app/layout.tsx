@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import './globals.css';
-import StyledComponentsRegistry from '@/components/AntdRegistry';
+import AntdRegistry from '@/components/AntdRegistry';
 
 export const metadata: Metadata = {
   title: 'Personal Morning News & GitHub Repo Tracker',
@@ -15,7 +15,7 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className="antialiased min-h-screen">
-        <StyledComponentsRegistry>{children}</StyledComponentsRegistry>
+        <AntdRegistry>{children}</AntdRegistry>
       </body>
     </html>
   );

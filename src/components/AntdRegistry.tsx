@@ -1,11 +1,11 @@
 'use client';
 
 import React from 'react';
-import { AntdRegistry } from '@ant-design/nextjs-registry';
+import { AntdRegistry as NextAntdRegistry } from '@ant-design/nextjs-registry';
 
-const StyledComponentsRegistry = ({ children }: { children: React.ReactNode }) => {
-  return <AntdRegistry>{children}</AntdRegistry>;
+const AntdRegistry = ({ children }: { children: React.ReactNode }) => {
+  return <NextAntdRegistry>{children}</NextAntdRegistry>;
 };
 
-export default StyledComponentsRegistry;
+export default AntdRegistry;
 export { AntdRegistry };
