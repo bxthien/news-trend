@@ -15,12 +15,14 @@ export function stripHtml(input: string): string {
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
+    .replace(/&apos;/g, "'")
     .replace(/&rsquo;/g, "'")
     .replace(/&lsquo;/g, "'")
     .replace(/&rdquo;/g, '"')
     .replace(/&ldquo;/g, '"')
     .replace(/&mdash;/g, '—')
     .replace(/&ndash;/g, '–')
+    .replace(/&hellip;/g, '…')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -47,7 +49,9 @@ export async function parseRssXml(
     return items
       .map((item) => {
         const title = stripHtml(item.title || 'Untitled');
-        const url = (item.link || item.guid || '').trim();
+        const link = (item.link || '').trim();
+        const guid = (item.guid || '').trim();
+        const url = link || (/^https?:\/\//i.test(guid) ? guid : '');
         const rawContent =
           item.contentSnippet ||
           item.summary ||

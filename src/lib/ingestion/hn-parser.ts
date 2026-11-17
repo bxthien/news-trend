@@ -52,7 +52,8 @@ export async function fetchHackerNewsTop(
       return [];
     }
 
-    const targetIds = storyIds.slice(0, limit);
+    const safeLimit = Math.min(Math.max(Number.isFinite(limit) ? Math.floor(limit) : 30, 1), 50);
+    const targetIds = storyIds.slice(0, safeLimit);
 
     const itemPromises = targetIds.map(async (id) => {
       try {

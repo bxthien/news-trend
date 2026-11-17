@@ -27,6 +27,10 @@ interface RawInputRepo {
   [key: string]: unknown;
 }
 
+function escapeRegex(str: string): string {
+  return str.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
+}
+
 /**
  * Checks if a string or array of topics matches any vibe-coding keywords.
  * Returns array of matched normalized vibe tags.
@@ -57,18 +61,22 @@ function extractVibeTags(repo: RawInputRepo, keywords: string[]): string[] {
       continue;
     }
 
-    // 2. Check repo name
-    if (
-      name.includes(kwNormalized) ||
-      (kwSpaced.length > 2 && name.includes(kwSpaced))
-    ) {
+    const escapedNormalized = escapeRegex(kwNormalized);
+    const escapedSpaced = escapeRegex(kwSpaced);
+
+    // 2. Check repo name with boundaries to prevent partial word matches
+    const nameRegex = new RegExp(
+      `(^|[^a-z0-9])(${escapedNormalized}|${escapedSpaced})([^a-z0-9]|$)`,
+      'i'
+    );
+    if (nameRegex.test(name)) {
       matched.add(kwNormalized);
       continue;
     }
 
-    // 3. Check description
-    const regex = new RegExp(`\\b(${kwNormalized}|${kwSpaced})\\b`, 'i');
-    if (regex.test(desc) || desc.includes(kwNormalized) || desc.includes(kwSpaced)) {
+    // 3. Check description with word boundary regex to prevent false positive substring matches
+    const descRegex = new RegExp(`\\b(${escapedNormalized}|${escapedSpaced})\\b`, 'i');
+    if (descRegex.test(desc)) {
       matched.add(kwNormalized);
       continue;
     }
@@ -119,7 +127,9 @@ export async function fetchGitHubTrendingRepos(
 
   try {
     const keywords = topicKeywords.length > 0 ? topicKeywords : DEFAULT_VIBE_KEYWORDS;
-    const queryString = keywords.map((k) => `"${k}"`).join(' OR ');
+    const recencyDate = new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10);
+    const keywordQuery = keywords.map((k) => `"${k}"`).join(' OR ');
+    const queryString = `(${keywordQuery}) pushed:>${recencyDate}`;
     const url = `https://api.github.com/search/repositories?q=${encodeURIComponent(
       queryString
     )}&sort=stars&order=desc&per_page=30`;

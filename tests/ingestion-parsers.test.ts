@@ -43,14 +43,36 @@ describe('Feed Ingestion Parsers', () => {
           <item>
             <title>Rich Content Article</title>
             <link>https://example.com/rich</link>
-            <description><![CDATA[<p>Here is some <b>bold</b> text &amp; a <a href="https://test.com">link</a>.</p>]]></description>
+            <description><![CDATA[<p>Here is some <b>bold</b> text &amp; a <a href="https://test.com">link</a> &apos;quote&apos; &hellip;</p>]]></description>
             <pubDate>Mon, 16 Nov 2026 09:00:00 GMT</pubDate>
           </item>
         </channel>
       </rss>`;
       const articles = await parseRssXml(mockXml, 'TechCrunch', 'tech');
       expect(articles).toHaveLength(1);
-      expect(articles[0].excerpt).toBe('Here is some bold text & a link.');
+      expect(articles[0].excerpt).toBe("Here is some bold text & a link 'quote' …");
+    });
+
+    it('validates fallback guid starts with http(s) and ignores non-http guids', async () => {
+      const mockXml = `<?xml version="1.0"?>
+      <rss version="2.0">
+        <channel>
+          <item>
+            <title>Valid Guid Post</title>
+            <guid>https://example.com/valid-guid</guid>
+            <description>Content 1</description>
+          </item>
+          <item>
+            <title>Invalid Guid Post</title>
+            <guid>tag:example.com,2026:item-1</guid>
+            <description>Content 2</description>
+          </item>
+        </channel>
+      </rss>`;
+      const articles = await parseRssXml(mockXml, 'TechCrunch', 'tech');
+      expect(articles).toHaveLength(1);
+      expect(articles[0].title).toBe('Valid Guid Post');
+      expect(articles[0].url).toBe('https://example.com/valid-guid');
     });
 
     it('handles malformed XML gracefully without throwing', async () => {
@@ -156,6 +178,27 @@ describe('Feed Ingestion Parsers', () => {
       const articles = await fetchHackerNewsTop(10);
       expect(articles).toEqual([]);
     });
+
+    it('clamps requested story limit between 1 and 50 to prevent excessive requests', async () => {
+      const mockStoryIds = Array.from({ length: 60 }, (_, i) => i + 1);
+      const fetchMock = vi.fn().mockImplementation((url: string) => {
+        if (url.includes('topstories.json')) {
+          return Promise.resolve({
+            ok: true,
+            json: () => Promise.resolve(mockStoryIds),
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ id: 1, title: 'Story', time: 1763280000 }),
+        });
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      await fetchHackerNewsTop(100);
+      // topstories.json is called once, plus clamped 50 items = 51 fetch calls
+      expect(fetchMock).toHaveBeenCalledTimes(51);
+    });
   });
 
   describe('GitHub Trending Parser', () => {
@@ -182,7 +225,15 @@ describe('Feed Ingestion Parsers', () => {
       expect(filtered.map(r => r.repo_name)).toEqual(['user/cursor-rules', 'user/llm-benchmark', 'user/random-tool']);
     });
 
-    it('fetches trending vibe-coding repositories and maps to RawRepo structure', async () => {
+    it('prevents false positive substring matches with word boundaries', () => {
+      const repos = [
+        { repo_name: 'user/precursor-db', description: 'A chemical precursor database', topics: [] },
+      ];
+      const filtered = filterVibeCodingRepos(repos);
+      expect(filtered).toHaveLength(0);
+    });
+
+    it('fetches trending vibe-coding repositories with recency qualifier and maps to RawRepo structure', async () => {
       const mockApiResponse = {
         items: [
           {
@@ -211,6 +262,10 @@ describe('Feed Ingestion Parsers', () => {
       vi.stubGlobal('fetch', fetchMock);
 
       const repos = await fetchGitHubTrendingRepos(['vibe-coding']);
+      expect(fetchMock).toHaveBeenCalled();
+      const calledUrl = fetchMock.mock.calls[0][0] as string;
+      expect(decodeURIComponent(calledUrl)).toContain('pushed:>');
+
       expect(repos).toHaveLength(1);
       expect(repos[0]).toMatchObject({
         repo_name: 'vibecoder/agentic-ide',
