@@ -6,7 +6,7 @@ export type Json =
   | { [key: string]: Json | undefined }
   | Json[];
 
-export interface Article {
+export type Article = {
   id: string;
   title: string;
   url: string;
@@ -17,9 +17,9 @@ export interface Article {
   published_at: string;
   is_read: boolean;
   created_at: string;
-}
+};
 
-export interface GitHubRepo {
+export type GitHubRepo = {
   id: string;
   repo_name: string;
   url: string;
@@ -30,33 +30,33 @@ export interface GitHubRepo {
   language: string | null;
   vibe_tags: string[];
   updated_at: string;
-}
+};
 
-export interface TopRepoBriefItem {
+export type TopRepoBriefItem = {
   repo_name: string;
   stars_today?: number;
   ai_vibe_note?: string;
   url?: string;
   [key: string]: unknown;
-}
+};
 
-export interface MorningBrief {
+export type MorningBrief = {
   id: string;
   date: string;
   content_markdown: string;
   key_takeaways: string[];
   top_repos: TopRepoBriefItem[] | Json;
   created_at: string;
-}
+};
 
-export interface Bookmark {
+export type Bookmark = {
   id: string;
   item_type: 'article' | 'repo';
   item_id: string;
   created_at: string;
-}
+};
 
-export interface Database {
+export type Database = {
   public: {
     Tables: {
       articles: {
@@ -74,6 +74,7 @@ export interface Database {
           created_at?: string;
         };
         Update: Partial<Article>;
+        Relationships: [];
       };
       github_repos: {
         Row: GitHubRepo;
@@ -90,6 +91,7 @@ export interface Database {
           updated_at?: string;
         };
         Update: Partial<GitHubRepo>;
+        Relationships: [];
       };
       morning_briefs: {
         Row: MorningBrief;
@@ -102,6 +104,7 @@ export interface Database {
           created_at?: string;
         };
         Update: Partial<MorningBrief>;
+        Relationships: [];
       };
       bookmarks: {
         Row: Bookmark;
@@ -112,10 +115,11 @@ export interface Database {
           created_at?: string;
         };
         Update: Partial<Bookmark>;
+        Relationships: [];
       };
     };
     Views: Record<string, never>;
     Functions: Record<string, never>;
     Enums: Record<string, never>;
   };
-}
+};
