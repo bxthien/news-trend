@@ -59,7 +59,6 @@ CREATE INDEX IF NOT EXISTS idx_github_repos_stars ON github_repos (stars DESC);
 
 CREATE INDEX IF NOT EXISTS idx_morning_briefs_date ON morning_briefs (date DESC);
 
-CREATE INDEX IF NOT EXISTS idx_bookmarks_item ON bookmarks (item_type, item_id);
 CREATE INDEX IF NOT EXISTS idx_bookmarks_created_at ON bookmarks (created_at DESC);
 
 -- Enable Row Level Security (RLS)

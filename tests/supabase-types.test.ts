@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createSupabaseServerClient } from '../src/lib/supabase/server';
 import { createSupabaseBrowserClient } from '../src/lib/supabase/client';
-import type { Article, GitHubRepo, MorningBrief, Bookmark } from '../src/lib/supabase/types';
+import type { Article, GitHubRepo, MorningBrief, Bookmark, Database } from '../src/lib/supabase/types';
 
 describe('Supabase Client Configuration', () => {
   it('instantiates client with url and key', () => {
@@ -93,5 +93,40 @@ describe('Supabase Client Configuration', () => {
     expect(mockRepo.stars_today).toBe(150);
     expect(mockBrief.key_takeaways.length).toBe(2);
     expect(mockBookmark.item_type).toBe('article');
+  });
+
+  it('allows minimal inserts for tables with default or nullable columns', () => {
+    type ArticleInsert = Database['public']['Tables']['articles']['Insert'];
+    type RepoInsert = Database['public']['Tables']['github_repos']['Insert'];
+    type BriefInsert = Database['public']['Tables']['morning_briefs']['Insert'];
+    type BookmarkInsert = Database['public']['Tables']['bookmarks']['Insert'];
+
+    const minimalArticle: ArticleInsert = {
+      title: 'Minimal Article',
+      url: 'https://minimal.com',
+      source: 'Hacker News',
+      category: 'tech',
+      published_at: new Date().toISOString(),
+    };
+
+    const minimalRepo: RepoInsert = {
+      repo_name: 'owner/minimal-repo',
+      url: 'https://github.com/owner/minimal-repo',
+    };
+
+    const minimalBrief: BriefInsert = {
+      date: '2026-11-17',
+      content_markdown: '# Minimal Brief',
+    };
+
+    const minimalBookmark: BookmarkInsert = {
+      item_type: 'repo',
+      item_id: 'uuid-repo-1',
+    };
+
+    expect(minimalArticle.title).toBe('Minimal Article');
+    expect(minimalRepo.repo_name).toBe('owner/minimal-repo');
+    expect(minimalBrief.date).toBe('2026-11-17');
+    expect(minimalBookmark.item_type).toBe('repo');
   });
 });

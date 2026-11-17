@@ -51,7 +51,7 @@ export interface MorningBrief {
 
 export interface Bookmark {
   id: string;
-  item_type: 'article' | 'repo' | string;
+  item_type: 'article' | 'repo';
   item_id: string;
   created_at: string;
 }
@@ -61,35 +61,57 @@ export interface Database {
     Tables: {
       articles: {
         Row: Article;
-        Insert: Omit<Article, 'id' | 'created_at'> & {
+        Insert: {
           id?: string;
+          title: string;
+          url: string;
+          source: string;
+          category: string;
+          excerpt?: string | null;
+          ai_summary?: string | null;
+          published_at: string;
+          is_read?: boolean;
           created_at?: string;
         };
-        Update: Partial<Omit<Article, 'id'>>;
+        Update: Partial<Article>;
       };
       github_repos: {
         Row: GitHubRepo;
-        Insert: Omit<GitHubRepo, 'id' | 'updated_at'> & {
+        Insert: {
           id?: string;
+          repo_name: string;
+          url: string;
+          stars?: number;
+          stars_today?: number;
+          description?: string | null;
+          ai_vibe_note?: string | null;
+          language?: string | null;
+          vibe_tags?: string[];
           updated_at?: string;
         };
-        Update: Partial<Omit<GitHubRepo, 'id'>>;
+        Update: Partial<GitHubRepo>;
       };
       morning_briefs: {
         Row: MorningBrief;
-        Insert: Omit<MorningBrief, 'id' | 'created_at'> & {
+        Insert: {
           id?: string;
+          date: string;
+          content_markdown: string;
+          key_takeaways?: string[];
+          top_repos?: TopRepoBriefItem[] | Json;
           created_at?: string;
         };
-        Update: Partial<Omit<MorningBrief, 'id'>>;
+        Update: Partial<MorningBrief>;
       };
       bookmarks: {
         Row: Bookmark;
-        Insert: Omit<Bookmark, 'id' | 'created_at'> & {
+        Insert: {
           id?: string;
+          item_type: 'article' | 'repo';
+          item_id: string;
           created_at?: string;
         };
-        Update: Partial<Omit<Bookmark, 'id'>>;
+        Update: Partial<Bookmark>;
       };
     };
     Views: Record<string, never>;
