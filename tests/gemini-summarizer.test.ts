@@ -100,6 +100,26 @@ describe('Gemini Response Parsers', () => {
       expect(parsed['item-3']).toBe('• Tin tức công nghệ mới.');
     });
 
+    it('parses direct root array summaries correctly', () => {
+      const mockJson = JSON.stringify([
+        { id: 'item-array-1', ai_summary: '• Tóm tắt trực tiếp từ mảng gốc.' }
+      ]);
+      const parsed = parseBatchSummaryResponse(mockJson);
+      expect(parsed['item-array-1']).toBe('• Tóm tắt trực tiếp từ mảng gốc.');
+    });
+
+    it('handles surrounding commentary before and after JSON', () => {
+      const textWithCommentary = `Dưới đây là tóm tắt JSON của bạn:
+{
+  "summaries": [
+    { "id": "item-commentary", "ai_summary": "• Nội dung trích xuất thành công." }
+  ]
+}
+Hy vọng kết quả giúp ích cho bạn!`;
+      const parsed = parseBatchSummaryResponse(textWithCommentary);
+      expect(parsed['item-commentary']).toBe('• Nội dung trích xuất thành công.');
+    });
+
     it('handles invalid or empty JSON safely without throwing', () => {
       expect(parseBatchSummaryResponse('invalid json')).toEqual({});
       expect(parseBatchSummaryResponse('')).toEqual({});
@@ -116,6 +136,14 @@ describe('Gemini Response Parsers', () => {
       });
       const parsed = parseVibeRepoNotesResponse(mockJson);
       expect(parsed['user/tool']).toBe('Công cụ CLI tự động hóa quy trình test code cho developer.');
+    });
+
+    it('parses direct root array repo notes correctly', () => {
+      const mockJson = JSON.stringify([
+        { name: 'direct/repo', ai_vibe_note: 'Ghi chú trực tiếp từ root array.' }
+      ]);
+      const parsed = parseVibeRepoNotesResponse(mockJson);
+      expect(parsed['direct/repo']).toBe('Ghi chú trực tiếp từ root array.');
     });
 
     it('handles markdown code block wrappers gracefully', () => {
@@ -208,6 +236,43 @@ describe('Gemini Summarizer Service & Offline Resilience', () => {
       expect(Object.keys(result)).toHaveLength(22);
       expect(result['id-0']).toBe('• Tóm tắt AI cho id-0');
       expect(result['id-21']).toBe('• Tóm tắt AI cho id-21');
+    });
+
+    it('truncates long excerpt in fallback summary to around 200 characters', async () => {
+      const longExcerpt = 'A'.repeat(300);
+      const articles = [
+        {
+          id: 'art-long',
+          title: 'Bài viết có trích đoạn rất dài',
+          excerpt: longExcerpt,
+          category: 'tech'
+        }
+      ];
+
+      const result = await batchSummarizeArticles(articles);
+      expect(result['art-long']).toBeDefined();
+      // "• " (2 chars) + 197 chars + "..." (3 chars) = 202 chars
+      expect(result['art-long'].length).toBeLessThanOrEqual(205);
+      expect(result['art-long'].endsWith('...')).toBe(true);
+    });
+
+    it('passes abortSignal to generateContent config for timeout protection', async () => {
+      process.env.GEMINI_API_KEY = 'mock-key';
+      mockGenerateContent.mockResolvedValue({
+        text: JSON.stringify({ summaries: [{ id: 'art-signal', ai_summary: '• Có signal' }] })
+      });
+
+      await batchSummarizeArticles([
+        { id: 'art-signal', title: 'Test Signal', excerpt: 'Kiểm tra timeout signal', category: 'tech' }
+      ]);
+
+      expect(mockGenerateContent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          config: expect.objectContaining({
+            abortSignal: expect.any(Object)
+          })
+        })
+      );
     });
 
     it('falls back gracefully to excerpt summaries when Gemini API throws error', async () => {

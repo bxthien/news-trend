@@ -1,3 +1,4 @@
+import 'server-only';
 import { GoogleGenAI } from '@google/genai';
 import type { RawArticle, RawRepo } from '../ingestion/types';
 import {
@@ -10,6 +11,7 @@ import {
 
 const BATCH_SIZE = 15;
 const MODEL_NAME = 'gemini-2.5-flash';
+const REQUEST_TIMEOUT_MS = 15000;
 
 /**
  * Returns an instance of GoogleGenAI if GEMINI_API_KEY is configured.
@@ -23,20 +25,48 @@ function getGeminiClient(): GoogleGenAI | null {
 }
 
 /**
- * Strips markdown code block wrappers from raw JSON response strings.
+ * Strips markdown code block wrappers and trims surrounding commentary from raw JSON strings.
  */
 function cleanJsonString(raw: string): string {
   if (!raw) return '';
   let cleaned = raw.trim();
-  if (cleaned.startsWith('```')) {
-    cleaned = cleaned.replace(/^```(?:json)?\s*/i, '');
-    cleaned = cleaned.replace(/\s*```$/i, '');
+
+  // Match markdown code block ```json ... ``` or ``` ... ```
+  const codeBlockMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  if (codeBlockMatch && codeBlockMatch[1]) {
+    cleaned = codeBlockMatch[1].trim();
+  } else {
+    // If no markdown code block, trim any leading text before the first JSON object or array
+    const firstBrace = cleaned.indexOf('{');
+    const firstBracket = cleaned.indexOf('[');
+    let startIdx = -1;
+    if (firstBrace !== -1 && firstBracket !== -1) {
+      startIdx = Math.min(firstBrace, firstBracket);
+    } else if (firstBrace !== -1) {
+      startIdx = firstBrace;
+    } else if (firstBracket !== -1) {
+      startIdx = firstBracket;
+    }
+
+    if (startIdx > 0) {
+      cleaned = cleaned.substring(startIdx);
+    }
+
+    // Trim trailing commentary after the last closing brace or bracket
+    const lastBrace = cleaned.lastIndexOf('}');
+    const lastBracket = cleaned.lastIndexOf(']');
+    const endIdx = Math.max(lastBrace, lastBracket);
+    if (endIdx !== -1 && endIdx < cleaned.length - 1) {
+      cleaned = cleaned.substring(0, endIdx + 1);
+    }
   }
+
   return cleaned.trim();
 }
 
 /**
  * Parses Gemini batch summary JSON response into a Record<id, ai_summary>.
+ * Supports both structured `{ summaries: [...] }` objects and direct root arrays `[...]`.
  */
 export function parseBatchSummaryResponse(rawJson: string): Record<string, string> {
   const result: Record<string, string> = {};
@@ -45,8 +75,13 @@ export function parseBatchSummaryResponse(rawJson: string): Record<string, strin
   try {
     const cleaned = cleanJsonString(rawJson);
     const parsed = JSON.parse(cleaned);
-    if (parsed && Array.isArray(parsed.summaries)) {
-      for (const item of parsed.summaries) {
+
+    const summaries = Array.isArray(parsed)
+      ? parsed
+      : (parsed && Array.isArray(parsed.summaries) ? parsed.summaries : null);
+
+    if (summaries) {
+      for (const item of summaries) {
         if (item && typeof item.id === 'string' && typeof item.ai_summary === 'string') {
           result[item.id] = item.ai_summary.trim();
         }
@@ -61,6 +96,7 @@ export function parseBatchSummaryResponse(rawJson: string): Record<string, strin
 
 /**
  * Parses Gemini vibe repo notes JSON response into a Record<name, ai_vibe_note>.
+ * Supports both structured `{ repo_notes: [...] }` objects and direct root arrays `[...]`.
  */
 export function parseVibeRepoNotesResponse(rawJson: string): Record<string, string> {
   const result: Record<string, string> = {};
@@ -69,8 +105,13 @@ export function parseVibeRepoNotesResponse(rawJson: string): Record<string, stri
   try {
     const cleaned = cleanJsonString(rawJson);
     const parsed = JSON.parse(cleaned);
-    if (parsed && Array.isArray(parsed.repo_notes)) {
-      for (const item of parsed.repo_notes) {
+
+    const repoNotes = Array.isArray(parsed)
+      ? parsed
+      : (parsed && Array.isArray(parsed.repo_notes) ? parsed.repo_notes : null);
+
+    if (repoNotes) {
+      for (const item of repoNotes) {
         if (item && typeof item.name === 'string' && typeof item.ai_vibe_note === 'string') {
           result[item.name] = item.ai_vibe_note.trim();
         }
@@ -85,12 +126,19 @@ export function parseVibeRepoNotesResponse(rawJson: string): Record<string, stri
 
 /**
  * Creates a clean 1-2 sentence Vietnamese bullet point fallback from title and excerpt.
+ * Truncates long excerpts to ~200 characters to ensure clean card display.
  */
 function createFallbackArticleSummary(article: { title: string; excerpt?: string | null }): string {
   const text = article.excerpt && article.excerpt.trim().length > 0
     ? article.excerpt.trim()
     : article.title.trim();
-  const clean = text.replace(/^[•\-\*]\s*/, '');
+  let clean = text.replace(/^[•\-\*]\s*/, '').trim();
+
+  // Truncate to ~200 characters to prevent overflowing cards
+  if (clean.length > 200) {
+    clean = clean.substring(0, 197).trim() + '...';
+  }
+
   return `• ${clean}`;
 }
 
@@ -152,6 +200,7 @@ ${topReposMarkdown || '• Khám phá các repository đang được cộng đ�
 
 /**
  * Pre-summarizes articles in batches of up to 15 items using Gemini 2.5 Flash.
+ * Uses 15s timeout protection with AbortController.
  * Falls back gracefully to excerpt-based bullets if the API is offline or unconfigured.
  */
 export async function batchSummarizeArticles(
@@ -176,6 +225,9 @@ export async function batchSummarizeArticles(
       continue;
     }
 
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
     try {
       const prompt = buildBatchSummaryPrompt(chunk);
       const response = await aiClient.models.generateContent({
@@ -183,6 +235,7 @@ export async function batchSummarizeArticles(
         contents: prompt,
         config: {
           responseMimeType: 'application/json',
+          abortSignal: controller.signal,
         },
       });
 
@@ -197,6 +250,8 @@ export async function batchSummarizeArticles(
       for (const item of chunk) {
         resultMap[item.id] = createFallbackArticleSummary(item);
       }
+    } finally {
+      clearTimeout(timeoutId);
     }
   }
 
@@ -205,6 +260,7 @@ export async function batchSummarizeArticles(
 
 /**
  * Generates 1-sentence vibe coding notes for GitHub repositories.
+ * Uses 15s timeout protection with AbortController.
  * Falls back gracefully to description-based notes if the API is offline or unconfigured.
  */
 export async function generateVibeRepoNotes(
@@ -224,6 +280,9 @@ export async function generateVibeRepoNotes(
     return resultMap;
   }
 
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
   try {
     const prompt = buildVibeRepoNotesPrompt(repos);
     const response = await aiClient.models.generateContent({
@@ -231,6 +290,7 @@ export async function generateVibeRepoNotes(
       contents: prompt,
       config: {
         responseMimeType: 'application/json',
+        abortSignal: controller.signal,
       },
     });
 
@@ -244,6 +304,8 @@ export async function generateVibeRepoNotes(
     for (const repo of repos) {
       resultMap[repo.name] = createFallbackVibeNote(repo);
     }
+  } finally {
+    clearTimeout(timeoutId);
   }
 
   return resultMap;
@@ -251,6 +313,7 @@ export async function generateVibeRepoNotes(
 
 /**
  * Synthesizes a 3-minute executive morning brief with markdown content and structured takeaways.
+ * Uses 15s timeout protection with AbortController.
  * Falls back gracefully if the API is offline or unconfigured.
  */
 export async function generateMorningBrief(
@@ -264,6 +327,9 @@ export async function generateMorningBrief(
     return fallback;
   }
 
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
   try {
     const prompt = buildMorningBriefPrompt(topArticles, topRepos);
     const response = await aiClient.models.generateContent({
@@ -271,6 +337,7 @@ export async function generateMorningBrief(
       contents: prompt,
       config: {
         responseMimeType: 'application/json',
+        abortSignal: controller.signal,
       },
     });
 
@@ -298,5 +365,7 @@ export async function generateMorningBrief(
   } catch (err) {
     console.warn('[gemini-client] Failed to synthesize morning brief, falling back:', err);
     return fallback;
+  } finally {
+    clearTimeout(timeoutId);
   }
 }

@@ -1,3 +1,7 @@
+import { vi } from 'vitest';
+
+vi.mock('server-only', () => ({}));
+
 Object.defineProperty(window, 'matchMedia', {
   writable: true,
   value: (query: string) => ({
@@ -11,3 +15,4 @@ Object.defineProperty(window, 'matchMedia', {
     dispatchEvent: () => false,
   }),
 });
+
