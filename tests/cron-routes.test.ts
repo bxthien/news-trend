@@ -2,7 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { verifyCronAuth } from '../src/app/api/cron/auth';
 import * as syncService from '../src/lib/ingestion/sync-service';
 import { syncAllFeeds, DEFAULT_FEED_SOURCES } from '../src/lib/ingestion/sync-service';
+import * as fetchNewsRoute from '../src/app/api/cron/fetch-news/route';
 import { GET as fetchNewsGet, POST as fetchNewsPost } from '../src/app/api/cron/fetch-news/route';
+import * as morningBriefRoute from '../src/app/api/cron/morning-brief/route';
 import { GET as morningBriefGet, POST as morningBriefPost } from '../src/app/api/cron/morning-brief/route';
 import * as rssParser from '../src/lib/ingestion/rss-parser';
 import * as hnParser from '../src/lib/ingestion/hn-parser';
@@ -43,6 +45,19 @@ describe('Cron Security & Routing', () => {
         headers: { Authorization: 'Bearer wrong-token' },
       });
       expect(verifyCronAuth(mockRequest)).toBe(false);
+    });
+
+    it('rejects requests with different length token in timing-safe comparison', () => {
+      process.env.CRON_SECRET = 'super-secret-token';
+      const mockShort = new Request('http://localhost:3000/api/cron/fetch-news', {
+        headers: { Authorization: 'Bearer short' },
+      });
+      expect(verifyCronAuth(mockShort)).toBe(false);
+
+      const mockLong = new Request('http://localhost:3000/api/cron/fetch-news', {
+        headers: { Authorization: 'Bearer super-secret-token-extra-long' },
+      });
+      expect(verifyCronAuth(mockLong)).toBe(false);
     });
 
     it('accepts requests with matching Bearer token', () => {
@@ -289,9 +304,76 @@ describe('Cron Security & Routing', () => {
       expect(result.errors.length).toBeGreaterThan(0);
       expect(result.errors[0]).toContain('Database connection refused');
     });
+
+    it('captures Supabase update errors during summarization and vibe note annotation', async () => {
+      vi.spyOn(rssParser, 'fetchRssFeed').mockResolvedValue([]);
+      vi.spyOn(hnParser, 'fetchHackerNewsTop').mockResolvedValue([]);
+      vi.spyOn(ghParser, 'fetchGitHubTrendingRepos').mockResolvedValue([]);
+
+      vi.spyOn(geminiClient, 'batchSummarizeArticles').mockResolvedValue({
+        'art-1': '• Summary',
+      });
+      vi.spyOn(geminiClient, 'generateVibeRepoNotes').mockResolvedValue({
+        'owner/repo': 'Vibe note',
+      });
+
+      const mockSupabase = {
+        from: vi.fn().mockImplementation((table: string) => {
+          if (table === 'articles') {
+            return {
+              upsert: vi.fn().mockResolvedValue({ error: null }),
+              select: vi.fn().mockReturnValue({
+                is: vi.fn().mockReturnValue({
+                  order: vi.fn().mockReturnValue({
+                    limit: vi.fn().mockResolvedValue({
+                      data: [{ id: 'art-1', title: 'Art 1', excerpt: '', category: 'tech' }],
+                      error: null,
+                    }),
+                  }),
+                }),
+              }),
+              update: vi.fn().mockReturnValue({
+                eq: vi.fn().mockResolvedValue({ error: { message: 'Row locked' } }),
+              }),
+            };
+          }
+          if (table === 'github_repos') {
+            return {
+              upsert: vi.fn().mockResolvedValue({ error: null }),
+              select: vi.fn().mockReturnValue({
+                is: vi.fn().mockReturnValue({
+                  limit: vi.fn().mockResolvedValue({
+                    data: [{ id: 'repo-1', repo_name: 'owner/repo', description: '' }],
+                    error: null,
+                  }),
+                }),
+              }),
+              update: vi.fn().mockReturnValue({
+                eq: vi.fn().mockResolvedValue({ error: { message: 'Repo update failed' } }),
+              }),
+            };
+          }
+          return {};
+        }),
+      } as unknown as ReturnType<typeof supabaseServer.createSupabaseServerClient>;
+
+      const result = await syncAllFeeds({
+        supabaseClient: mockSupabase,
+        feedSources: [],
+      });
+
+      expect(result.articlesSummarized).toBe(0);
+      expect(result.errors).toContain('Failed to update ai_summary for article art-1: Row locked');
+      expect(result.errors).toContain('Failed to update ai_vibe_note for repo owner/repo: Repo update failed');
+    });
   });
 
   describe('fetch-news route handler', () => {
+    it('exports dynamic = "force-dynamic" and maxDuration = 60', () => {
+      expect(fetchNewsRoute.dynamic).toBe('force-dynamic');
+      expect(fetchNewsRoute.maxDuration).toBe(60);
+    });
+
     it('returns 401 when unauthorized for GET and POST', async () => {
       process.env.CRON_SECRET = 'secret123';
       const unauthReq = new Request('http://localhost:3000/api/cron/fetch-news');
@@ -305,7 +387,7 @@ describe('Cron Security & Routing', () => {
       expect(postRes.status).toBe(401);
     });
 
-    it('returns 200 with sync result when authorized', async () => {
+    it('returns 200 with sync result when authorized and successful', async () => {
       process.env.CRON_SECRET = 'secret123';
       vi.spyOn(syncService, 'syncAllFeeds').mockResolvedValue({
         articlesFetched: 15,
@@ -328,6 +410,50 @@ describe('Cron Security & Routing', () => {
       expect(data.articlesFetched).toBe(15);
       expect(data.articlesInserted).toBe(15);
       expect(data.articlesSummarized).toBe(5);
+    });
+
+    it('returns 200 with success: false when partial errors exist but items were persisted', async () => {
+      process.env.CRON_SECRET = 'secret123';
+      vi.spyOn(syncService, 'syncAllFeeds').mockResolvedValue({
+        articlesFetched: 10,
+        articlesInserted: 5,
+        articlesSummarized: 0,
+        reposFetched: 0,
+        reposInserted: 0,
+        errors: ['One feed failed'],
+      });
+
+      const authReq = new Request('http://localhost:3000/api/cron/fetch-news', {
+        headers: { Authorization: 'Bearer secret123' },
+      });
+
+      const getRes = await fetchNewsGet(authReq);
+      expect(getRes.status).toBe(200);
+      const data = await getRes.json();
+      expect(data.success).toBe(false);
+      expect(data.errors).toEqual(['One feed failed']);
+    });
+
+    it('returns 500 when database persistence completely fails', async () => {
+      process.env.CRON_SECRET = 'secret123';
+      vi.spyOn(syncService, 'syncAllFeeds').mockResolvedValue({
+        articlesFetched: 10,
+        articlesInserted: 0,
+        articlesSummarized: 0,
+        reposFetched: 5,
+        reposInserted: 0,
+        errors: ['Database connection refused'],
+      });
+
+      const authReq = new Request('http://localhost:3000/api/cron/fetch-news', {
+        headers: { Authorization: 'Bearer secret123' },
+      });
+
+      const getRes = await fetchNewsGet(authReq);
+      expect(getRes.status).toBe(500);
+      const data = await getRes.json();
+      expect(data.success).toBe(false);
+      expect(data.errors).toContain('Database connection refused');
     });
 
     it('returns 200 for POST when authorized with x-cron-secret', async () => {
@@ -370,6 +496,11 @@ describe('Cron Security & Routing', () => {
   });
 
   describe('morning-brief route handler', () => {
+    it('exports dynamic = "force-dynamic" and maxDuration = 60', () => {
+      expect(morningBriefRoute.dynamic).toBe('force-dynamic');
+      expect(morningBriefRoute.maxDuration).toBe(60);
+    });
+
     it('returns 401 when unauthorized for GET and POST', async () => {
       process.env.CRON_SECRET = 'secret123';
       const unauthReq = new Request('http://localhost:3000/api/cron/morning-brief');

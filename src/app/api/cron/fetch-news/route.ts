@@ -2,6 +2,9 @@ import { NextResponse } from 'next/server';
 import { verifyCronAuth } from '../auth';
 import { syncAllFeeds } from '@/lib/ingestion/sync-service';
 
+export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
+
 export async function GET(request: Request) {
   return handleFetchNews(request);
 }
@@ -17,13 +20,18 @@ async function handleFetchNews(request: Request) {
 
   try {
     const result = await syncAllFeeds();
+    const isPersistenceFailure =
+      result.errors.length > 0 &&
+      result.articlesInserted === 0 &&
+      result.reposInserted === 0;
+
     return NextResponse.json(
       {
-        success: true,
+        success: result.errors.length === 0,
         timestamp: new Date().toISOString(),
         ...result,
       },
-      { status: 200 }
+      { status: isPersistenceFailure ? 500 : 200 }
     );
   } catch (err) {
     console.error('[cron/fetch-news] Unexpected error during feed sync:', err);

@@ -5,6 +5,9 @@ import { generateMorningBrief } from '@/lib/gemini/client';
 import type { RawArticle, RawRepo } from '@/lib/ingestion/types';
 import type { TopRepoBriefItem } from '@/lib/supabase/types';
 
+export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
+
 export async function GET(request: Request) {
   return handleMorningBrief(request);
 }

@@ -267,9 +267,21 @@ export async function syncAllFeeds(options?: SyncOptions): Promise<SyncResult> {
         );
 
         const updateResults = await Promise.allSettled(updatePromises);
-        for (const res of updateResults) {
+        for (let i = 0; i < updateResults.length; i++) {
+          const res = updateResults[i];
+          const [id] = updateEntries[i];
           if (res.status === 'fulfilled') {
-            articlesSummarized++;
+            if (res.value && res.value.error) {
+              const msg = `Failed to update ai_summary for article ${id}: ${res.value.error.message}`;
+              console.error(`[sync-service] ${msg}`);
+              errors.push(msg);
+            } else {
+              articlesSummarized++;
+            }
+          } else {
+            const msg = `Failed to update ai_summary for article ${id}: ${res.reason}`;
+            console.error(`[sync-service] ${msg}`);
+            errors.push(msg);
           }
         }
       }
@@ -299,11 +311,27 @@ export async function syncAllFeeds(options?: SyncOptions): Promise<SyncResult> {
       }));
       const vibeNotes = await generateVibeRepoNotes(vibeItems);
 
-      const vibePromises = Object.entries(vibeNotes).map(([name, ai_vibe_note]) =>
+      const vibeEntries = Object.entries(vibeNotes);
+      const vibePromises = vibeEntries.map(([name, ai_vibe_note]) =>
         supabase!.from('github_repos').update({ ai_vibe_note }).eq('repo_name', name)
       );
 
-      await Promise.allSettled(vibePromises);
+      const vibeResults = await Promise.allSettled(vibePromises);
+      for (let i = 0; i < vibeResults.length; i++) {
+        const res = vibeResults[i];
+        const [name] = vibeEntries[i];
+        if (res.status === 'fulfilled') {
+          if (res.value && res.value.error) {
+            const msg = `Failed to update ai_vibe_note for repo ${name}: ${res.value.error.message}`;
+            console.error(`[sync-service] ${msg}`);
+            errors.push(msg);
+          }
+        } else {
+          const msg = `Failed to update ai_vibe_note for repo ${name}: ${res.reason}`;
+          console.error(`[sync-service] ${msg}`);
+          errors.push(msg);
+        }
+      }
     }
   } catch (err) {
     const msg = `Exception generating vibe repo notes: ${err instanceof Error ? err.message : String(err)}`;
