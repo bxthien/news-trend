@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
 import { Tabs, Radio, Empty, Spin } from 'antd';
 import {
   FireOutlined,
@@ -40,6 +41,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
   initialRepos = [],
   initialBrief = null,
 }) => {
+  const router = useRouter();
   const [activeTab, setActiveTab] = useState<FeedTab>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [timeframe, setTimeframe] = useState<TimeframeFilter>('all');
@@ -71,50 +73,52 @@ export const FeedView: React.FC<FeedViewProps> = ({
   }, []);
 
   const handleToggleBookmark = (id: string) => {
-    setBookmarks((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
-      try {
-        localStorage.setItem(
-          BOOKMARKS_STORAGE_KEY,
-          JSON.stringify(Array.from(next))
-        );
-      } catch {
-        // Safe ignore
-      }
-      return next;
-    });
+    const next = new Set(bookmarks);
+    if (next.has(id)) {
+      next.delete(id);
+    } else {
+      next.add(id);
+    }
+    setBookmarks(next);
+    try {
+      localStorage.setItem(
+        BOOKMARKS_STORAGE_KEY,
+        JSON.stringify(Array.from(next))
+      );
+    } catch {
+      // Safe ignore
+    }
   };
 
   const handleMarkRead = (id: string) => {
-    setReadArticleIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
-      try {
-        localStorage.setItem(
-          READ_ARTICLES_STORAGE_KEY,
-          JSON.stringify(Array.from(next))
-        );
-      } catch {
-        // Safe ignore
-      }
-      return next;
-    });
+    const next = new Set(readArticleIds);
+    if (next.has(id)) {
+      next.delete(id);
+    } else {
+      next.add(id);
+    }
+    setReadArticleIds(next);
+    try {
+      localStorage.setItem(
+        READ_ARTICLES_STORAGE_KEY,
+        JSON.stringify(Array.from(next))
+      );
+    } catch {
+      // Safe ignore
+    }
   };
 
   const handleRefresh = () => {
     setIsRefreshing(true);
     startTransition(() => {
-      if (typeof window !== 'undefined') {
-        window.location.reload();
+      try {
+        router?.refresh();
+      } catch {
+        if (typeof window !== 'undefined') {
+          window.location.reload();
+        }
+      } finally {
+        setIsRefreshing(false);
       }
     });
   };
@@ -215,9 +219,9 @@ export const FeedView: React.FC<FeedViewProps> = ({
     { key: 'bookmarks', label: 'Đã lưu' },
   ];
 
-  const showArticles = activeTab !== 'repos' && activeTab !== 'briefing';
+  const isSavedTab = activeTab === 'bookmarks';
+  const showArticles = activeTab !== 'repos' && activeTab !== 'briefing' && !isSavedTab;
   const showRepos = activeTab === 'repos';
-  const showSavedRepos = activeTab === 'bookmarks' && filteredRepos.length > 0;
   const isBriefingTab = activeTab === 'briefing';
 
   return (
@@ -283,7 +287,70 @@ export const FeedView: React.FC<FeedViewProps> = ({
           </div>
         )}
 
-        {/* Articles Feed */}
+        {/* Saved Items View (Bookmarks) */}
+        {isSavedTab && (
+          <div>
+            {filteredArticles.length === 0 && filteredRepos.length === 0 ? (
+              <div className="py-12 bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 text-center my-4 p-8">
+                <Empty
+                  description={
+                    <span className="text-gray-500 dark:text-gray-400 text-sm">
+                      {searchQuery
+                        ? `Không tìm thấy bài viết hoặc repository nào phù hợp với từ khóa "${searchQuery}".`
+                        : 'Chưa có bài viết hoặc repository nào được lưu vào danh sách Bookmark.'}
+                    </span>
+                  }
+                />
+              </div>
+            ) : (
+              <div className="space-y-8">
+                {filteredArticles.length > 0 && (
+                  <div>
+                    <h3 className="text-base font-bold text-gray-900 dark:text-gray-100 mb-3 flex items-center gap-2">
+                      <BookOutlined className="text-blue-500" />
+                      <span>Bài viết đã lưu ({filteredArticles.length})</span>
+                    </h3>
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                      {filteredArticles.map((article) => (
+                        <ArticleCard
+                          key={article.id}
+                          article={{
+                            ...article,
+                            is_read: readArticleIds.has(article.id) || article.is_read,
+                          }}
+                          isBookmarked={bookmarks.has(article.id)}
+                          onToggleBookmark={handleToggleBookmark}
+                          onMarkRead={handleMarkRead}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {filteredRepos.length > 0 && (
+                  <div>
+                    <h3 className="text-base font-bold text-gray-900 dark:text-gray-100 mb-3 flex items-center gap-2">
+                      <FireOutlined className="text-amber-500" />
+                      <span>Repositories đã lưu ({filteredRepos.length})</span>
+                    </h3>
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                      {filteredRepos.map((repo) => (
+                        <GitHubRepoCard
+                          key={repo.id}
+                          repo={repo}
+                          isBookmarked={bookmarks.has(repo.id)}
+                          onToggleBookmark={handleToggleBookmark}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Regular Articles Feed */}
         {showArticles && (
           <div>
             {filteredArticles.length > 0 ? (
@@ -308,34 +375,12 @@ export const FeedView: React.FC<FeedViewProps> = ({
                     <span className="text-gray-500 dark:text-gray-400 text-sm">
                       {searchQuery
                         ? `Không tìm thấy bài viết nào phù hợp với từ khóa "${searchQuery}".`
-                        : activeTab === 'bookmarks'
-                        ? 'Chưa có bài viết nào được lưu vào danh sách Bookmark.'
                         : 'Hiện tại chưa có bài viết nào trong danh mục này.'}
                     </span>
                   }
                 />
               </div>
             )}
-          </div>
-        )}
-
-        {/* Bookmarked Repos Section (When in Saved tab) */}
-        {showSavedRepos && (
-          <div className="mt-8">
-            <h3 className="text-base font-bold text-gray-900 dark:text-gray-100 mb-3 flex items-center gap-2">
-              <FireOutlined className="text-amber-500" />
-              <span>Repositories đã lưu</span>
-            </h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {filteredRepos.map((repo) => (
-                <GitHubRepoCard
-                  key={repo.id}
-                  repo={repo}
-                  isBookmarked={bookmarks.has(repo.id)}
-                  onToggleBookmark={handleToggleBookmark}
-                />
-              ))}
-            </div>
           </div>
         )}
 

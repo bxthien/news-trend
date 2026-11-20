@@ -89,6 +89,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         <div className="flex items-center gap-3 flex-shrink-0">
           <Tag
             icon={<CalendarOutlined />}
+            suppressHydrationWarning
             className="hidden lg:inline-flex items-center gap-1.5 py-1 px-2.5 rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 border-none font-medium text-xs m-0"
           >
             {dateStr}
