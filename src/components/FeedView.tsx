@@ -20,6 +20,7 @@ export interface FeedViewProps {
   initialArticles?: Article[];
   initialRepos?: GitHubRepo[];
   initialBrief?: MorningBrief | null;
+  isDemo?: boolean;
 }
 
 export type FeedTab =
@@ -40,6 +41,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
   initialArticles = [],
   initialRepos = [],
   initialBrief = null,
+  isDemo = false,
 }) => {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<FeedTab>('all');
@@ -236,6 +238,18 @@ export const FeedView: React.FC<FeedViewProps> = ({
 
       {/* Main Content Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 pb-24 md:pb-12">
+        {/* Demo Mode Notification Banner */}
+        {isDemo && (
+          <div
+            role="status"
+            className="mb-4 p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-amber-900 dark:text-amber-200 text-xs sm:text-sm flex items-center justify-between shadow-xs transition-colors"
+          >
+            <span>
+              💡 Đang hiển thị dữ liệu mẫu (Demo Mode) — Thêm Supabase & Gemini API keys vào .env.local để kích hoạt dữ liệu cào tự động.
+            </span>
+          </div>
+        )}
+
         {/* Mobile Search Bar (< md) */}
         <div className="md:hidden mb-4">
           <input
