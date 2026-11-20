@@ -1,0 +1,390 @@
+'use client';
+
+import React, { useState, useEffect, useMemo, useTransition } from 'react';
+import { Tabs, Radio, Empty, Spin } from 'antd';
+import {
+  FireOutlined,
+  CompassOutlined,
+  BookOutlined,
+  SearchOutlined,
+} from '@ant-design/icons';
+import { Article, GitHubRepo, MorningBrief } from '@/lib/supabase/types';
+import ArticleCard from './ArticleCard';
+import GitHubRepoCard from './GitHubRepoCard';
+import MorningBriefHero from './MorningBriefHero';
+import Navbar from './Navbar';
+import MobileBottomNav from './MobileBottomNav';
+
+export interface FeedViewProps {
+  initialArticles?: Article[];
+  initialRepos?: GitHubRepo[];
+  initialBrief?: MorningBrief | null;
+}
+
+export type FeedTab =
+  | 'all'
+  | 'tech'
+  | 'markets'
+  | 'world'
+  | 'repos'
+  | 'bookmarks'
+  | 'briefing';
+
+export type TimeframeFilter = 'all' | 'today' | '24h';
+
+const BOOKMARKS_STORAGE_KEY = 'morningpulse_bookmarks';
+const READ_ARTICLES_STORAGE_KEY = 'morningpulse_read_articles';
+
+export const FeedView: React.FC<FeedViewProps> = ({
+  initialArticles = [],
+  initialRepos = [],
+  initialBrief = null,
+}) => {
+  const [activeTab, setActiveTab] = useState<FeedTab>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [timeframe, setTimeframe] = useState<TimeframeFilter>('all');
+  const [bookmarks, setBookmarks] = useState<Set<string>>(new Set());
+  const [readArticleIds, setReadArticleIds] = useState<Set<string>>(new Set());
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [, startTransition] = useTransition();
+
+  // Synchronize bookmarks and read states with LocalStorage
+  useEffect(() => {
+    try {
+      const storedBookmarks = localStorage.getItem(BOOKMARKS_STORAGE_KEY);
+      if (storedBookmarks) {
+        const parsed = JSON.parse(storedBookmarks);
+        if (Array.isArray(parsed)) {
+          setBookmarks(new Set(parsed));
+        }
+      }
+      const storedReads = localStorage.getItem(READ_ARTICLES_STORAGE_KEY);
+      if (storedReads) {
+        const parsed = JSON.parse(storedReads);
+        if (Array.isArray(parsed)) {
+          setReadArticleIds(new Set(parsed));
+        }
+      }
+    } catch {
+      // LocalStorage access might fail in restricted environments
+    }
+  }, []);
+
+  const handleToggleBookmark = (id: string) => {
+    setBookmarks((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      try {
+        localStorage.setItem(
+          BOOKMARKS_STORAGE_KEY,
+          JSON.stringify(Array.from(next))
+        );
+      } catch {
+        // Safe ignore
+      }
+      return next;
+    });
+  };
+
+  const handleMarkRead = (id: string) => {
+    setReadArticleIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      try {
+        localStorage.setItem(
+          READ_ARTICLES_STORAGE_KEY,
+          JSON.stringify(Array.from(next))
+        );
+      } catch {
+        // Safe ignore
+      }
+      return next;
+    });
+  };
+
+  const handleRefresh = () => {
+    setIsRefreshing(true);
+    startTransition(() => {
+      if (typeof window !== 'undefined') {
+        window.location.reload();
+      }
+    });
+  };
+
+  // Filter articles based on activeTab, searchQuery, and timeframe
+  const filteredArticles = useMemo(() => {
+    return initialArticles.filter((article) => {
+      // 1. Timeframe filter
+      if (timeframe === '24h') {
+        const publishedTime = new Date(article.published_at).getTime();
+        const diffMs = Date.now() - publishedTime;
+        if (Number.isNaN(diffMs) || diffMs > 24 * 60 * 60 * 1000) {
+          return false;
+        }
+      } else if (timeframe === 'today') {
+        const publishedDate = new Date(article.published_at);
+        const today = new Date();
+        const isSameDay =
+          publishedDate.getDate() === today.getDate() &&
+          publishedDate.getMonth() === today.getMonth() &&
+          publishedDate.getFullYear() === today.getFullYear();
+        if (!isSameDay) {
+          return false;
+        }
+      }
+
+      // 2. Category filter
+      if (activeTab === 'tech') {
+        const cat = (article.category || '').toLowerCase();
+        if (!cat.includes('tech') && !cat.includes('ai') && !cat.includes('công nghệ')) {
+          return false;
+        }
+      } else if (activeTab === 'markets') {
+        const cat = (article.category || '').toLowerCase();
+        if (!cat.includes('market') && !cat.includes('finance') && !cat.includes('thị trường')) {
+          return false;
+        }
+      } else if (activeTab === 'world') {
+        const cat = (article.category || '').toLowerCase();
+        if (!cat.includes('world') && !cat.includes('geo') && !cat.includes('thế giới')) {
+          return false;
+        }
+      } else if (activeTab === 'bookmarks') {
+        if (!bookmarks.has(article.id)) {
+          return false;
+        }
+      }
+
+      // 3. Search query filter
+      if (searchQuery.trim()) {
+        const q = searchQuery.trim().toLowerCase();
+        const titleMatch = (article.title || '').toLowerCase().includes(q);
+        const excerptMatch = (article.excerpt || '').toLowerCase().includes(q);
+        const summaryMatch = (article.ai_summary || '').toLowerCase().includes(q);
+        const sourceMatch = (article.source || '').toLowerCase().includes(q);
+        if (!titleMatch && !excerptMatch && !summaryMatch && !sourceMatch) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+  }, [initialArticles, activeTab, timeframe, searchQuery, bookmarks]);
+
+  // Filter repos based on searchQuery and activeTab
+  const filteredRepos = useMemo(() => {
+    return initialRepos.filter((repo) => {
+      if (activeTab === 'bookmarks') {
+        if (!bookmarks.has(repo.id)) {
+          return false;
+        }
+      }
+
+      if (searchQuery.trim()) {
+        const q = searchQuery.trim().toLowerCase();
+        const nameMatch = (repo.repo_name || '').toLowerCase().includes(q);
+        const descMatch = (repo.description || '').toLowerCase().includes(q);
+        const vibeMatch = (repo.ai_vibe_note || '').toLowerCase().includes(q);
+        const langMatch = (repo.language || '').toLowerCase().includes(q);
+        const tagMatch = (repo.vibe_tags || []).some((t) =>
+          t.toLowerCase().includes(q)
+        );
+        if (!nameMatch && !descMatch && !vibeMatch && !langMatch && !tagMatch) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+  }, [initialRepos, activeTab, searchQuery, bookmarks]);
+
+  const tabItems = [
+    { key: 'all', label: 'Tất cả' },
+    { key: 'tech', label: 'Công nghệ & AI' },
+    { key: 'markets', label: 'Thị trường' },
+    { key: 'world', label: 'Thế giới' },
+    { key: 'repos', label: 'GitHub Trending' },
+    { key: 'bookmarks', label: 'Đã lưu' },
+  ];
+
+  const showArticles = activeTab !== 'repos' && activeTab !== 'briefing';
+  const showRepos = activeTab === 'repos';
+  const showSavedRepos = activeTab === 'bookmarks' && filteredRepos.length > 0;
+  const isBriefingTab = activeTab === 'briefing';
+
+  return (
+    <div className="min-h-screen bg-gray-50/50 dark:bg-gray-950 text-gray-900 dark:text-gray-100 flex flex-col">
+      {/* Desktop Sticky Navbar */}
+      <Navbar
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        onRefresh={handleRefresh}
+        isRefreshing={isRefreshing}
+      />
+
+      {/* Main Content Area */}
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 pb-24 md:pb-12">
+        {/* Mobile Search Bar (< md) */}
+        <div className="md:hidden mb-4">
+          <input
+            type="search"
+            placeholder="Tìm kiếm tin tức, AI summary..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="w-full px-3.5 py-2 rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 text-gray-900 dark:text-gray-100 placeholder-gray-400"
+          />
+        </div>
+
+        {/* Morning Briefing Hero (Prominently rendered) */}
+        {(activeTab === 'all' || isBriefingTab) && (
+          <MorningBriefHero brief={initialBrief} onRefresh={handleRefresh} />
+        )}
+
+        {/* Navigation & Filter Bar */}
+        {!isBriefingTab && (
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-5 pb-2 border-b border-gray-200 dark:border-gray-800">
+            {/* Category Tabs */}
+            <div className="overflow-x-auto no-scrollbar">
+              <Tabs
+                activeKey={activeTab}
+                onChange={(key) => setActiveTab(key as FeedTab)}
+                items={tabItems}
+                className="font-medium"
+              />
+            </div>
+
+            {/* Timeframe Selector (Only for article feeds when articles are present) */}
+            {activeTab !== 'repos' && initialArticles.length > 0 && (
+              <div className="flex items-center gap-2 self-start sm:self-center">
+                <span className="text-xs text-gray-500 dark:text-gray-400 font-medium">
+                  Thời gian:
+                </span>
+                <Radio.Group
+                  value={timeframe}
+                  onChange={(e) => setTimeframe(e.target.value as TimeframeFilter)}
+                  size="small"
+                  optionType="button"
+                  buttonStyle="solid"
+                >
+                  <Radio.Button value="all">Tất cả</Radio.Button>
+                  <Radio.Button value="today">Hôm nay</Radio.Button>
+                  <Radio.Button value="24h">24h qua</Radio.Button>
+                </Radio.Group>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Articles Feed */}
+        {showArticles && (
+          <div>
+            {filteredArticles.length > 0 ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {filteredArticles.map((article) => (
+                  <ArticleCard
+                    key={article.id}
+                    article={{
+                      ...article,
+                      is_read: readArticleIds.has(article.id) || article.is_read,
+                    }}
+                    isBookmarked={bookmarks.has(article.id)}
+                    onToggleBookmark={handleToggleBookmark}
+                    onMarkRead={handleMarkRead}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="py-12 bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 text-center my-4 p-8">
+                <Empty
+                  description={
+                    <span className="text-gray-500 dark:text-gray-400 text-sm">
+                      {searchQuery
+                        ? `Không tìm thấy bài viết nào phù hợp với từ khóa "${searchQuery}".`
+                        : activeTab === 'bookmarks'
+                        ? 'Chưa có bài viết nào được lưu vào danh sách Bookmark.'
+                        : 'Hiện tại chưa có bài viết nào trong danh mục này.'}
+                    </span>
+                  }
+                />
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Bookmarked Repos Section (When in Saved tab) */}
+        {showSavedRepos && (
+          <div className="mt-8">
+            <h3 className="text-base font-bold text-gray-900 dark:text-gray-100 mb-3 flex items-center gap-2">
+              <FireOutlined className="text-amber-500" />
+              <span>Repositories đã lưu</span>
+            </h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {filteredRepos.map((repo) => (
+                <GitHubRepoCard
+                  key={repo.id}
+                  repo={repo}
+                  isBookmarked={bookmarks.has(repo.id)}
+                  onToggleBookmark={handleToggleBookmark}
+                />
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* GitHub Trending View */}
+        {showRepos && (
+          <div>
+            {filteredRepos.length > 0 ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {filteredRepos.map((repo) => (
+                  <GitHubRepoCard
+                    key={repo.id}
+                    repo={repo}
+                    isBookmarked={bookmarks.has(repo.id)}
+                    onToggleBookmark={handleToggleBookmark}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="py-12 bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 text-center my-4 p-8">
+                <Empty
+                  description={
+                    <span className="text-gray-500 dark:text-gray-400 text-sm">
+                      {searchQuery
+                        ? `Không tìm thấy repository nào phù hợp với từ khóa "${searchQuery}".`
+                        : 'Chưa có repository trending nào.'}
+                    </span>
+                  }
+                />
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Briefing Tab Focused View */}
+        {isBriefingTab && !initialBrief && (
+          <div className="py-12 bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 text-center my-4 p-8">
+            <Empty description="Chưa có bản tin sáng nào được tạo hôm nay." />
+          </div>
+        )}
+      </main>
+
+      {/* Mobile Fixed Bottom Navigation */}
+      <MobileBottomNav
+        activeTab={activeTab}
+        onTabChange={(tab) => setActiveTab(tab as FeedTab)}
+        savedCount={bookmarks.size}
+      />
+    </div>
+  );
+};
+
+export default FeedView;

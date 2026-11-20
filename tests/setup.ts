@@ -16,3 +16,13 @@ Object.defineProperty(window, 'matchMedia', {
   }),
 });
 
+class ResizeObserverMock {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+
+window.ResizeObserver = ResizeObserverMock;
+global.ResizeObserver = ResizeObserverMock;
+
+
