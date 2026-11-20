@@ -33,6 +33,8 @@ export const GitHubRepoCard: React.FC<GitHubRepoCardProps> = ({
   isBookmarked = false,
   onToggleBookmark,
 }) => {
+  const [avatarError, setAvatarError] = React.useState(false);
+
   // Extract owner from repo_name (e.g. "microsoft/agent-framework" -> "microsoft")
   const ownerName = repo.repo_name.includes('/')
     ? repo.repo_name.split('/')[0]
@@ -47,14 +49,13 @@ export const GitHubRepoCard: React.FC<GitHubRepoCardProps> = ({
         {/* Header: Repo link, Owner avatar or icon, and +X stars today badge */}
         <div className="flex items-start justify-between gap-2 mb-2">
           <div className="flex items-center gap-2 min-w-0">
-            {ownerName ? (
+            {ownerName && !avatarError ? (
               <img
                 src={`https://github.com/${ownerName}.png?size=48`}
                 alt={ownerName}
                 className="w-6 h-6 rounded-full flex-shrink-0 bg-gray-100"
-                onError={(e) => {
-                  // Fallback if avatar fails to load
-                  (e.target as HTMLElement).style.display = 'none';
+                onError={() => {
+                  setAvatarError(true);
                 }}
               />
             ) : (

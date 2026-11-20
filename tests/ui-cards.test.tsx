@@ -116,6 +116,19 @@ describe('ArticleCard Component', () => {
 
     expect(screen.getByText(/Anthropic announces new reasoning capabilities/)).toBeDefined();
   });
+
+  it('handles invalid date strings gracefully without rendering NaN', () => {
+    render(
+      <AntdRegistry>
+        <ArticleCard
+          article={{ ...mockArticle, published_at: 'invalid-date' }}
+        />
+      </AntdRegistry>
+    );
+
+    expect(screen.queryByText(/NaN/)).toBeNull();
+    expect(screen.getByText('invalid-date')).toBeDefined();
+  });
 });
 
 describe('GitHubRepoCard Component', () => {
@@ -186,6 +199,19 @@ describe('GitHubRepoCard Component', () => {
 
     expect(onToggleBookmark).toHaveBeenCalledTimes(1);
     expect(onToggleBookmark).toHaveBeenCalledWith('repo-456');
+  });
+
+  it('falls back to GitHub icon when avatar image triggers error', () => {
+    render(
+      <AntdRegistry>
+        <GitHubRepoCard repo={mockRepo} />
+      </AntdRegistry>
+    );
+
+    const img = screen.getByRole('img', { name: 'superpowers' });
+    fireEvent.error(img);
+
+    expect(screen.queryByRole('img', { name: 'superpowers' })).toBeNull();
   });
 });
 
@@ -284,5 +310,16 @@ describe('MorningBriefHero Component', () => {
     );
 
     expect(screen.getByText(/chưa có bản tin sáng/i)).toBeDefined();
+  });
+
+  it('handles invalid date strings gracefully without rendering NaN', () => {
+    render(
+      <AntdRegistry>
+        <MorningBriefHero brief={{ ...mockBrief, date: 'not-a-date' }} />
+      </AntdRegistry>
+    );
+
+    expect(screen.queryByText(/NaN/)).toBeNull();
+    expect(screen.getByText('not-a-date')).toBeDefined();
   });
 });

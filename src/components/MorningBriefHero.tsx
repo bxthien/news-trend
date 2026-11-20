@@ -24,8 +24,11 @@ export interface MorningBriefHeroProps {
  */
 function formatBriefDate(dateStr: string): string {
   try {
+    if (Number.isNaN(new Date(dateStr).getTime())) {
+      return dateStr;
+    }
     const parts = dateStr.split('-');
-    if (parts.length === 3) {
+    if (parts.length === 3 && parts[0].length === 4 && parts[1].length === 2 && parts[2].length === 2) {
       return `${parts[2]}/${parts[1]}/${parts[0]}`;
     }
     const d = new Date(dateStr);

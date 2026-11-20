@@ -26,6 +26,9 @@ export interface ArticleCardProps {
 function formatRelativeTime(dateString: string): string {
   try {
     const published = new Date(dateString).getTime();
+    if (Number.isNaN(published)) {
+      return dateString;
+    }
     const now = Date.now();
     const diffMs = now - published;
     const diffSec = Math.floor(diffMs / 1000);
