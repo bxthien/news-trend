@@ -1,3 +1,4 @@
+import { loadEnvConfig } from '@next/env';
 import { createSupabaseServerClient } from '../src/lib/supabase/server';
 import { MOCK_ARTICLES, MOCK_REPOS, MOCK_BRIEF } from '../src/lib/mock-data';
 import type { Database } from '../src/lib/supabase/types';
@@ -62,8 +63,9 @@ export async function seedMockData(
 if (
   typeof process !== 'undefined' &&
   process.argv &&
-  process.argv[1]?.includes('seed-mock-data')
+  process.argv[1]?.endsWith('seed-mock-data.ts')
 ) {
+  loadEnvConfig(process.cwd());
   seedMockData()
     .then((result) => {
       console.log('🎉 Seed completed successfully:', result);

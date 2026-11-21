@@ -138,6 +138,48 @@ describe('Dashboard Data Hydration & Smoke Tests', () => {
     expect(screen.queryByText(/Đang hiển thị dữ liệu mẫu \(Demo Mode\)/i)).toBeNull();
   });
 
+  it('logs console warning when Supabase live query returns errors and falls back to demo mode', async () => {
+    process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://mock.supabase.co';
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'mock-key';
+
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const mockSupabaseClient = {
+      from: vi.fn((table: string) => ({
+        select: vi.fn().mockReturnThis(),
+        order: vi.fn().mockReturnThis(),
+        limit: vi.fn(() => ({
+          maybeSingle: vi.fn().mockResolvedValue({
+            data: null,
+            error: { message: `permission denied for table ${table}` },
+          }),
+          then: (resolve: (val: any) => void) =>
+            resolve({
+              data: null,
+              error: { message: `permission denied for table ${table}` },
+            }),
+        })),
+      })),
+    };
+
+    vi.spyOn(serverDb, 'createSupabaseServerClient').mockReturnValue(
+      mockSupabaseClient as unknown as ReturnType<typeof serverDb.createSupabaseServerClient>
+    );
+
+    const pageJsx = await Home();
+    render(pageJsx);
+
+    expect(warnSpy).toHaveBeenCalledWith(
+      '[Page] Supabase articles error:',
+      expect.objectContaining({ message: 'permission denied for table articles' })
+    );
+
+    // Should fall back to demo mode
+    expect(
+      screen.getByText(/Đang hiển thị dữ liệu mẫu \(Demo Mode\)/i)
+    ).toBeDefined();
+  });
+
   it('seeds mock data into Supabase via seedMockData script successfully', async () => {
     const mockUpsert = vi.fn().mockResolvedValue({ data: null, error: null });
     const mockClient = {

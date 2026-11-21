@@ -43,6 +43,16 @@ export default async function Home() {
           .maybeSingle(),
       ]);
 
+      if (articlesRes.error) {
+        console.warn('[Page] Supabase articles error:', articlesRes.error);
+      }
+      if (reposRes.error) {
+        console.warn('[Page] Supabase repos error:', reposRes.error);
+      }
+      if (briefRes.error) {
+        console.warn('[Page] Supabase brief error:', briefRes.error);
+      }
+
       if (articlesRes.data && articlesRes.data.length > 0) {
         articles = articlesRes.data as Article[];
       }
