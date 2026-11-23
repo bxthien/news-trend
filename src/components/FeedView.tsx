@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useTransition } from 'react';
+import React, { useState, useEffect, useMemo, useTransition, useDeferredValue } from 'react';
 import { useRouter } from 'next/navigation';
-import { Tabs, Radio, Empty, Spin } from 'antd';
+import { Tabs, Radio, Empty } from 'antd';
 import {
   FireOutlined,
   CompassOutlined,
@@ -46,11 +46,16 @@ export const FeedView: React.FC<FeedViewProps> = ({
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<FeedTab>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [timeframe, setTimeframe] = useState<TimeframeFilter>('all');
   const [bookmarks, setBookmarks] = useState<Set<string>>(new Set());
-  const [readArticleIds, setReadArticleIds] = useState<Set<string>>(new Set());
-  const [isRefreshing, setIsRefreshing] = useState(false);
-  const [, startTransition] = useTransition();
+  const [readOverrides, setReadOverrides] = useState<Record<string, boolean>>({});
+  const [isPending, startTransition] = useTransition();
+
+  // Helper to evaluate read state considering user overrides
+  const getArticleReadState = (article: Article) => {
+    return article.id in readOverrides ? readOverrides[article.id] : Boolean(article.is_read);
+  };
 
   // Synchronize bookmarks and read states with LocalStorage
   useEffect(() => {
@@ -66,7 +71,13 @@ export const FeedView: React.FC<FeedViewProps> = ({
       if (storedReads) {
         const parsed = JSON.parse(storedReads);
         if (Array.isArray(parsed)) {
-          setReadArticleIds(new Set(parsed));
+          const overrides: Record<string, boolean> = {};
+          parsed.forEach((id: string) => {
+            overrides[id] = true;
+          });
+          setReadOverrides(overrides);
+        } else if (parsed && typeof parsed === 'object') {
+          setReadOverrides(parsed);
         }
       }
     } catch {
@@ -93,17 +104,17 @@ export const FeedView: React.FC<FeedViewProps> = ({
   };
 
   const handleMarkRead = (id: string) => {
-    const next = new Set(readArticleIds);
-    if (next.has(id)) {
-      next.delete(id);
-    } else {
-      next.add(id);
-    }
-    setReadArticleIds(next);
+    const article = initialArticles.find((a) => a.id === id);
+    const currentRead = id in readOverrides ? readOverrides[id] : Boolean(article?.is_read);
+    const nextOverrides: Record<string, boolean> = {
+      ...readOverrides,
+      [id]: !currentRead,
+    };
+    setReadOverrides(nextOverrides);
     try {
       localStorage.setItem(
         READ_ARTICLES_STORAGE_KEY,
-        JSON.stringify(Array.from(next))
+        JSON.stringify(nextOverrides)
       );
     } catch {
       // Safe ignore
@@ -111,7 +122,6 @@ export const FeedView: React.FC<FeedViewProps> = ({
   };
 
   const handleRefresh = () => {
-    setIsRefreshing(true);
     startTransition(() => {
       try {
         router?.refresh();
@@ -119,8 +129,6 @@ export const FeedView: React.FC<FeedViewProps> = ({
         if (typeof window !== 'undefined') {
           window.location.reload();
         }
-      } finally {
-        setIsRefreshing(false);
       }
     });
   };
@@ -170,8 +178,8 @@ export const FeedView: React.FC<FeedViewProps> = ({
       }
 
       // 3. Search query filter
-      if (searchQuery.trim()) {
-        const q = searchQuery.trim().toLowerCase();
+      if (deferredSearchQuery.trim()) {
+        const q = deferredSearchQuery.trim().toLowerCase();
         const titleMatch = (article.title || '').toLowerCase().includes(q);
         const excerptMatch = (article.excerpt || '').toLowerCase().includes(q);
         const summaryMatch = (article.ai_summary || '').toLowerCase().includes(q);
@@ -183,7 +191,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
 
       return true;
     });
-  }, [initialArticles, activeTab, timeframe, searchQuery, bookmarks]);
+  }, [initialArticles, activeTab, timeframe, deferredSearchQuery, bookmarks]);
 
   // Filter repos based on searchQuery and activeTab
   const filteredRepos = useMemo(() => {
@@ -194,8 +202,8 @@ export const FeedView: React.FC<FeedViewProps> = ({
         }
       }
 
-      if (searchQuery.trim()) {
-        const q = searchQuery.trim().toLowerCase();
+      if (deferredSearchQuery.trim()) {
+        const q = deferredSearchQuery.trim().toLowerCase();
         const nameMatch = (repo.repo_name || '').toLowerCase().includes(q);
         const descMatch = (repo.description || '').toLowerCase().includes(q);
         const vibeMatch = (repo.ai_vibe_note || '').toLowerCase().includes(q);
@@ -210,7 +218,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
 
       return true;
     });
-  }, [initialRepos, activeTab, searchQuery, bookmarks]);
+  }, [initialRepos, activeTab, deferredSearchQuery, bookmarks]);
 
   const tabItems = [
     { key: 'all', label: 'Tất cả' },
@@ -233,7 +241,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         onRefresh={handleRefresh}
-        isRefreshing={isRefreshing}
+        isRefreshing={isPending}
       />
 
       {/* Main Content Area */}
@@ -330,7 +338,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                           key={article.id}
                           article={{
                             ...article,
-                            is_read: readArticleIds.has(article.id) || article.is_read,
+                            is_read: getArticleReadState(article),
                           }}
                           isBookmarked={bookmarks.has(article.id)}
                           onToggleBookmark={handleToggleBookmark}
@@ -374,7 +382,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                     key={article.id}
                     article={{
                       ...article,
-                      is_read: readArticleIds.has(article.id) || article.is_read,
+                      is_read: getArticleReadState(article),
                     }}
                     isBookmarked={bookmarks.has(article.id)}
                     onToggleBookmark={handleToggleBookmark}

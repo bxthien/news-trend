@@ -53,9 +53,11 @@ CREATE INDEX IF NOT EXISTS idx_articles_published_at ON articles (published_at D
 CREATE INDEX IF NOT EXISTS idx_articles_category ON articles (category);
 CREATE INDEX IF NOT EXISTS idx_articles_is_read ON articles (is_read);
 CREATE INDEX IF NOT EXISTS idx_articles_source ON articles (source);
+CREATE INDEX IF NOT EXISTS idx_articles_unsummarized ON articles (published_at DESC) WHERE ai_summary IS NULL;
 
 CREATE INDEX IF NOT EXISTS idx_github_repos_stars_today ON github_repos (stars_today DESC);
 CREATE INDEX IF NOT EXISTS idx_github_repos_stars ON github_repos (stars DESC);
+CREATE INDEX IF NOT EXISTS idx_github_repos_unannotated ON github_repos (updated_at DESC) WHERE ai_vibe_note IS NULL;
 
 CREATE INDEX IF NOT EXISTS idx_morning_briefs_date ON morning_briefs (date DESC);
 
@@ -76,6 +78,10 @@ CREATE POLICY "Allow public update is_read on articles"
   ON articles FOR UPDATE
   USING (true)
   WITH CHECK (true);
+
+-- Column-level permission restriction: Only allow updating is_read for anon/authenticated roles
+REVOKE UPDATE ON articles FROM anon, authenticated;
+GRANT UPDATE (is_read) ON articles TO anon, authenticated;
 
 CREATE POLICY "Allow public read access on github_repos"
   ON github_repos FOR SELECT

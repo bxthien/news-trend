@@ -47,6 +47,7 @@ async function handleMorningBrief(request: Request) {
       .from('github_repos')
       .select('*')
       .order('stars_today', { ascending: false })
+      .order('stars', { ascending: false })
       .limit(10);
 
     if (reposErr) {

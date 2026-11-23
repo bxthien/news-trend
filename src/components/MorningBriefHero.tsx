@@ -188,7 +188,7 @@ export const MorningBriefHero: React.FC<MorningBriefHeroProps> = ({
                     item.url || `https://github.com/${item.repo_name}`;
                   return (
                     <div
-                      key={idx}
+                      key={item.repo_name || idx}
                       className="bg-white/90 dark:bg-gray-800/90 border border-amber-200/80 dark:border-gray-700 rounded-xl p-3.5 shadow-sm hover:shadow transition-shadow flex flex-col justify-between"
                     >
                       <div>

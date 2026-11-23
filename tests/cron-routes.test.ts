@@ -243,7 +243,7 @@ describe('Cron Security & Routing', () => {
           expect.objectContaining({ url: 'https://example.com/art-1' }),
           expect.objectContaining({ url: 'https://example.com/hn-1' }),
         ]),
-        { onConflict: 'url', ignoreDuplicates: false }
+        { onConflict: 'url', ignoreDuplicates: true }
       );
 
       // Verify repos upsert
@@ -580,26 +580,25 @@ describe('Cron Security & Routing', () => {
             };
           }
           if (table === 'github_repos') {
+            const queryBuilder: any = {};
+            queryBuilder.order = vi.fn().mockReturnValue(queryBuilder);
+            queryBuilder.limit = vi.fn().mockResolvedValue({
+              data: [
+                {
+                  id: 'r1',
+                  repo_name: 'owner/vibe-tool',
+                  url: 'https://github.com/owner/vibe-tool',
+                  stars: 1000,
+                  stars_today: 50,
+                  description: 'A vibe coding tool',
+                  language: 'TypeScript',
+                  vibe_tags: ['cursor'],
+                },
+              ],
+              error: null,
+            });
             return {
-              select: vi.fn().mockReturnValue({
-                order: vi.fn().mockReturnValue({
-                  limit: vi.fn().mockResolvedValue({
-                    data: [
-                      {
-                        id: 'r1',
-                        repo_name: 'owner/vibe-tool',
-                        url: 'https://github.com/owner/vibe-tool',
-                        stars: 1000,
-                        stars_today: 50,
-                        description: 'A vibe coding tool',
-                        language: 'TypeScript',
-                        vibe_tags: ['cursor'],
-                      },
-                    ],
-                    error: null,
-                  }),
-                }),
-              }),
+              select: vi.fn().mockReturnValue(queryBuilder),
             };
           }
           if (table === 'morning_briefs') {
@@ -658,12 +657,11 @@ describe('Cron Security & Routing', () => {
             };
           }
           if (table === 'github_repos') {
+            const queryBuilder: any = {};
+            queryBuilder.order = vi.fn().mockReturnValue(queryBuilder);
+            queryBuilder.limit = vi.fn().mockResolvedValue({ data: [], error: null });
             return {
-              select: vi.fn().mockReturnValue({
-                order: vi.fn().mockReturnValue({
-                  limit: vi.fn().mockResolvedValue({ data: [], error: null }),
-                }),
-              }),
+              select: vi.fn().mockReturnValue(queryBuilder),
             };
           }
           if (table === 'morning_briefs') {

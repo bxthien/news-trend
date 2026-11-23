@@ -1,7 +1,6 @@
 import React from 'react';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 import FeedView from '@/components/FeedView';
-import AntdRegistry from '@/components/AntdRegistry';
 import { Article, GitHubRepo, MorningBrief } from '@/lib/supabase/types';
 import { getInitialDashboardData } from '@/lib/mock-data';
 
@@ -34,6 +33,7 @@ export default async function Home() {
           .from('github_repos')
           .select('*')
           .order('stars_today', { ascending: false })
+          .order('stars', { ascending: false })
           .limit(30),
         supabase
           .from('morning_briefs')
@@ -80,13 +80,11 @@ export default async function Home() {
   }
 
   return (
-    <AntdRegistry>
-      <FeedView
-        initialArticles={articles}
-        initialRepos={repos}
-        initialBrief={brief}
-        isDemo={isDemo}
-      />
-    </AntdRegistry>
+    <FeedView
+      initialArticles={articles}
+      initialRepos={repos}
+      initialBrief={brief}
+      isDemo={isDemo}
+    />
   );
 }

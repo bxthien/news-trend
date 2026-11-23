@@ -195,7 +195,7 @@ export async function syncAllFeeds(options?: SyncOptions): Promise<SyncResult> {
         const chunk = articleRows.slice(i, i + CHUNK_SIZE);
         const { error: upsertErr } = await supabase
           .from('articles')
-          .upsert(chunk, { onConflict: 'url', ignoreDuplicates: false });
+          .upsert(chunk, { onConflict: 'url', ignoreDuplicates: true });
 
         if (upsertErr) {
           const msg = `Failed to upsert articles chunk: ${upsertErr.message}`;
@@ -262,26 +262,31 @@ export async function syncAllFeeds(options?: SyncOptions): Promise<SyncResult> {
         const summaries = await batchSummarizeArticles(unsummarized);
         const updateEntries = Object.entries(summaries);
 
-        const updatePromises = updateEntries.map(([id, ai_summary]) =>
-          supabase!.from('articles').update({ ai_summary }).eq('id', id)
-        );
+        // Throttle updates in chunks of 5 to avoid connection limits
+        const UPDATE_CHUNK_SIZE = 5;
+        for (let i = 0; i < updateEntries.length; i += UPDATE_CHUNK_SIZE) {
+          const slice = updateEntries.slice(i, i + UPDATE_CHUNK_SIZE);
+          const updatePromises = slice.map(([id, ai_summary]) =>
+            supabase!.from('articles').update({ ai_summary }).eq('id', id)
+          );
 
-        const updateResults = await Promise.allSettled(updatePromises);
-        for (let i = 0; i < updateResults.length; i++) {
-          const res = updateResults[i];
-          const [id] = updateEntries[i];
-          if (res.status === 'fulfilled') {
-            if (res.value && res.value.error) {
-              const msg = `Failed to update ai_summary for article ${id}: ${res.value.error.message}`;
+          const updateResults = await Promise.allSettled(updatePromises);
+          for (let j = 0; j < updateResults.length; j++) {
+            const res = updateResults[j];
+            const [id] = slice[j];
+            if (res.status === 'fulfilled') {
+              if (res.value && res.value.error) {
+                const msg = `Failed to update ai_summary for article ${id}: ${res.value.error.message}`;
+                console.error(`[sync-service] ${msg}`);
+                errors.push(msg);
+              } else {
+                articlesSummarized++;
+              }
+            } else {
+              const msg = `Failed to update ai_summary for article ${id}: ${res.reason}`;
               console.error(`[sync-service] ${msg}`);
               errors.push(msg);
-            } else {
-              articlesSummarized++;
             }
-          } else {
-            const msg = `Failed to update ai_summary for article ${id}: ${res.reason}`;
-            console.error(`[sync-service] ${msg}`);
-            errors.push(msg);
           }
         }
       }
@@ -310,28 +315,33 @@ export async function syncAllFeeds(options?: SyncOptions): Promise<SyncResult> {
         description: r.description,
       }));
       const vibeNotes = await generateVibeRepoNotes(vibeItems);
-
       const vibeEntries = Object.entries(vibeNotes);
-      const vibePromises = vibeEntries.map(([name, ai_vibe_note]) =>
-        supabase!.from('github_repos').update({ ai_vibe_note }).eq('repo_name', name)
-      );
 
-      const vibeResults = await Promise.allSettled(vibePromises);
-      for (let i = 0; i < vibeResults.length; i++) {
-        const res = vibeResults[i];
-        const [name] = vibeEntries[i];
-        if (res.status === 'fulfilled') {
-          if (res.value && res.value.error) {
-            const msg = `Failed to update ai_vibe_note for repo ${name}: ${res.value.error.message}`;
-            console.error(`[sync-service] ${msg}`);
-            errors.push(msg);
+      // Throttle updates in chunks of 5 to avoid connection limits
+        const VIBE_CHUNK_SIZE = 5;
+        for (let i = 0; i < vibeEntries.length; i += VIBE_CHUNK_SIZE) {
+          const slice = vibeEntries.slice(i, i + VIBE_CHUNK_SIZE);
+          const vibePromises = slice.map(([name, ai_vibe_note]) =>
+            supabase!.from('github_repos').update({ ai_vibe_note }).eq('repo_name', name)
+          );
+
+          const vibeResults = await Promise.allSettled(vibePromises);
+          for (let j = 0; j < vibeResults.length; j++) {
+            const res = vibeResults[j];
+            const [name] = slice[j];
+            if (res.status === 'fulfilled') {
+              if (res.value && res.value.error) {
+                const msg = `Failed to update ai_vibe_note for repo ${name}: ${res.value.error.message}`;
+                console.error(`[sync-service] ${msg}`);
+                errors.push(msg);
+              }
+            } else {
+              const msg = `Failed to update ai_vibe_note for repo ${name}: ${res.reason}`;
+              console.error(`[sync-service] ${msg}`);
+              errors.push(msg);
+            }
           }
-        } else {
-          const msg = `Failed to update ai_vibe_note for repo ${name}: ${res.reason}`;
-          console.error(`[sync-service] ${msg}`);
-          errors.push(msg);
         }
-      }
     }
   } catch (err) {
     const msg = `Exception generating vibe repo notes: ${err instanceof Error ? err.message : String(err)}`;
